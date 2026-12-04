@@ -119,6 +119,7 @@ const LKEY="m4hakedis:"+sicil+":"+donem;
 
 let kur=36.5,filtre="Tümü",adet={},hedef=0,ts=0,saveT=null,yetkili=false,yonetici=false,editIdx=-1,ov={},yeniList=[],yeniAcik=false;
 
+/* Yerleşik (yedek) liste: tablo okunamazsa bu gösterilir. Normalde ürünler Google Sheet'teki "ürünler" sekmesinden gelir. */
 const URUNLER=[
  {kod:"45379406",ad:"F. Güllüoğlu Fıstıklı Baklava 450g",grup:"Yerel",mag:"Local / Departure",fiyat:37.99,inc:30,cur:"TRY",
   detay:[["İç harç","Birinci kalite Gaziantep fıstığı"],["Yağ","%100 doğal sadeyağ (tereyağı)"],["Yufka","40 kat ince el açması yufka"],["Özel ambalaj","Seyahate uygun korumalı kutu"]]},
@@ -140,9 +141,120 @@ const URUNLER=[
 /* Varsayılan değerler saklanır; yönetici değişiklikleri sunucudan gelip üstüne uygulanır */
 /* key: adet kaydının anahtarı. Mevcut ürünler eski sıra numarasını korur, yeni eklenenler koduyla saklanır */
 URUNLER.forEach((u,i)=>{u.key=String(i);u.v0={ad:u.ad,inc:u.inc,cur:u.cur}});
+
+/* ---------- Ürünleri NOTLARIM e-tablosundaki "ürünler" sayfasından al ---------- */
+const SHEET_ID="17aaUY08vxR04wdr4dAJN_bLMw77UlsO6PGbAYuUQwtc";
+const SHEET_TAB="ürünler";
+/* NOTLARIM e-tablosuna bağlı Apps Script (ürünler sayfası buradan okunur) */
+const NOTLARIM_URL="https://script.google.com/macros/s/AKfycbw0nIKtZDvBz9uwwEz0APKY5bH7bFV8sVvg63Kuc_FU7Gs1BA3mkjvrZ5o3JAStkZmO_g/exec";
+const SKEY="m4urunler:v1";
+/* Eski sıra numaralı adet kayıtları bozulmasın: koduyla eşleşen ürün eski anahtarını korur */
+const LEGACY={};URUNLER.forEach(u=>{LEGACY[u.kod]=u.key});
+LEGACY["45392003"]=LEGACY["45392003 / 4"]; /* eski kablo seti adetleri 45392003'e devredilir */
+/* Tabloda info boşsa yerleşik içerik notları korunsun */
+const DETAY0={};URUNLER.forEach(u=>{DETAY0[u.kod]=u.detay});
+DETAY0["45392003"]=DETAY0["45392004"]=DETAY0["45392003 / 4"];
+
+const nrm=s=>String(s??"").toLocaleLowerCase("tr").replace(/ı/g,"i").replace(/ğ/g,"g").replace(/ü/g,"u").replace(/ş/g,"s").replace(/ö/g,"o").replace(/ç/g,"c").replace(/[^a-z0-9]/g,"");
+const ALIAS={
+  kod:["kod","ghcode","ghkodu","gh","urunkodu"],
+  ad:["ad","articledescription","urunadi","urun","isim"],
+  grup:["grup","category","kategori"],
+  mag:["mag","shop","magaza","bolge"],
+  fiyat:["fiyat","price","satisfiyati"],
+  eski:["eski","eskifiyat","oldprice"],
+  inc:["inc","incentive","incentif","hakedis","hakedistutari"],
+  cur:["cur","birim","parabirimi","doviz"],
+  detay:["detay","info","icerik","aciklama","notlar"]
+};
+function csvParse(t){
+  const rows=[];let r=[],c="",q=false;
+  for(let i=0;i<t.length;i++){
+    const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}
+    else if(ch==='"')q=true;
+    else if(ch===","){r.push(c);c=""}
+    else if(ch==="\n"){r.push(c);rows.push(r);r=[];c=""}
+    else if(ch!=="\r")c+=ch;
+  }
+  if(c!==""||r.length){r.push(c);rows.push(r)}
+  return rows;
+}
+const sayi=v=>{
+  let s=String(v??"").replace(/[€₺\sA-Za-z]/g,"");
+  if(s.includes(",")&&s.includes("."))s=s.replace(/\./g,"");
+  const n=parseFloat(s.replace(",","."));
+  return isFinite(n)&&n>=0?n:0;
+};
+function detayCoz(s){
+  const l=String(s||"").split(/\n|;|\|/).map(x=>x.trim()).filter(Boolean).slice(0,12).map(x=>{
+    const k=x.indexOf(":");return k>0&&k<40?[x.slice(0,k).trim(),x.slice(k+1).trim()]:["Bilgi",x]
+  }).filter(x=>x[1]);
+  return l.length?l:[["Bilgi","Ek içerik girilmedi."]];
+}
+function satirlardanListe(rows){
+  let h=-1,col={};
+  for(let i=0;i<Math.min(rows.length,10)&&h<0;i++){
+    const hd=rows[i].map(nrm),c={};
+    for(const k in ALIAS)c[k]=hd.findIndex(x=>ALIAS[k].includes(x));
+    if(c.kod>=0&&c.ad>=0){h=i;col=c}
+  }
+  if(h<0)throw new Error("başlık");
+  const g=(r,k)=>col[k]>=0?String(r[col[k]]??"").trim():"";
+  const list=[];
+  rows.slice(h+1).forEach(r=>{
+    const kod=g(r,"kod"),ad=g(r,"ad").slice(0,80);
+    if(!kod||!ad||list.some(u=>u.kod===kod))return;
+    const incRaw=g(r,"inc");
+    const cur=/₺|tl|try/i.test(incRaw)?"TRY":/€|eur/i.test(incRaw)?"EUR":(/^(try|tl|₺)$/i.test(g(r,"cur"))?"TRY":"EUR");
+    list.push({kod,ad,grup:g(r,"grup")||"Diğer",mag:g(r,"mag")||"—",fiyat:sayi(g(r,"fiyat")),eski:sayi(g(r,"eski")),
+      inc:sayi(incRaw),cur,detay:g(r,"detay")?detayCoz(g(r,"detay")):(DETAY0[kod]||detayCoz(""))});
+  });
+  if(!list.length)throw new Error("ürün yok");
+  return list;
+}
+function listeyiUygula(list){
+  URUNLER.length=0;
+  list.forEach(o=>{
+    const u={...o,key:LEGACY[o.kod]||"s"+o.kod};
+    u.v0={ad:u.ad,inc:u.inc,cur:u.cur};
+    URUNLER.push(u);
+  });
+}
+async function sheetUrunleri(){
+  try{
+    let rows=null;
+    /* 1) NOTLARIM script'i: doGet tüm sayfaları verir, "ürünler" sayfasını seç */
+    try{
+      const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);
+      const r=await fetch(NOTLARIM_URL,{signal:c.signal}).then(x=>x.json()).finally(()=>clearTimeout(t));
+      if(r&&r.status==="success"&&Array.isArray(r.data)){
+        const s=r.data.find(x=>nrm(x.sheetName)==="urunler");
+        if(s&&Array.isArray(s.rows))rows=s.rows;
+      }
+    }catch(e){}
+    /* 2) Yedek: doğrudan Google Sheet (gviz) */
+    if(!rows){
+      const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+      const url="https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/gviz/tq?tqx=out:csv&sheet="+encodeURIComponent(SHEET_TAB);
+      const tx=await fetch(url,{signal:c.signal}).then(r=>r.text()).finally(()=>clearTimeout(t));
+      if(tx.trim().startsWith("<"))throw new Error("erişim yok");
+      rows=csvParse(tx);
+    }
+    const list=satirlardanListe(rows);
+    listeyiUygula(list);
+    try{localStorage.setItem(SKEY,JSON.stringify(list))}catch(e){}
+    return true;
+  }catch(e){
+    try{const s=JSON.parse(localStorage.getItem(SKEY)||"null");if(Array.isArray(s)&&s.length){listeyiUygula(s);return "cache"}}catch(x){}
+    return false;
+  }
+}
+
 function yeniUygula(list){
   for(let j=URUNLER.length-1;j>=0;j--)if(URUNLER[j].yeni)URUNLER.splice(j,1);
   (list||[]).forEach(y=>{
+    if(URUNLER.some(x=>!x.yeni&&x.kod===String(y.kod)))return;
     const u={kod:String(y.kod),ad:y.ad,grup:y.grup||"Diğer",mag:y.mag||"—",fiyat:+y.fiyat||0,eski:+y.eski||0,inc:+y.inc||0,cur:y.cur==="EUR"?"EUR":"TRY",
       detay:Array.isArray(y.detay)&&y.detay.length?y.detay:[["Bilgi","Ek içerik girilmedi."]],yeni:true,key:"k"+y.kod};
     u.v0={ad:u.ad,inc:u.inc,cur:u.cur};
@@ -390,7 +502,10 @@ $("geri").onclick=()=>{location.href="./index.html"};
   $("kisi").textContent=isim?isim+" ("+sicil+")":sicil;
   $("donemTxt").textContent=now.toLocaleDateString("tr-TR",{month:"long",year:"numeric"});
   kurGoster();tabs();
+  const sheetOk=await sheetUrunleri();
   await yukle();
+  if(sheetOk===false)durum("Ürün listesi tablodan alınamadı, yerleşik liste gösteriliyor.","warn");
+  else if(sheetOk==="cache")durum("Tabloya ulaşılamadı, son kaydedilen liste gösteriliyor.","warn");
   tabs();yeniAlan();
   $("hedef").value=hedef||"";
   liste();toplam();kilit();
@@ -401,6 +516,18 @@ $("geri").onclick=()=>{location.href="./index.html"};
     if(isFinite(k)&&k>0){kur=k;kurGoster();liste();toplam()}
   }catch(e){}
 })();
+
+/* ---------- Tablodaki değişiklikleri otomatik yansıt ---------- */
+const imza=()=>JSON.stringify(URUNLER.filter(u=>!u.yeni).map(u=>[u.kod,u.v0.ad,u.v0.inc,u.v0.cur,u.fiyat,u.eski,u.grup,u.mag,u.detay]));
+async function otoYenile(){
+  if(document.hidden||editIdx>=0||yeniAcik)return;   /* düzenleme sırasında dokunma */
+  const onceki=imza();
+  await sheetUrunleri();
+  yeniUygula(yeniList);urunUygula(ov);               /* yönetici ekleme/düzenlemeleri korunsun */
+  if(imza()!==onceki){tabs();yeniAlan();liste();toplam();kilit()}
+}
+setInterval(otoYenile,60000);                         /* her 60 sn */
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)otoYenile()}); /* uygulamaya dönünce */
 </script>
 </body>
 </html>
