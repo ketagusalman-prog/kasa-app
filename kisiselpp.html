@@ -17,6 +17,7 @@ body.theme-day{--bg:#0b1220;--card:#16213a;--accent:#0ea5e9;--accent2:#34d399}
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
 html,body{min-height:100%}
 body{background:radial-gradient(900px 500px at 50% -10%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),var(--bg);color:var(--text);display:flex;justify-content:center;align-items:flex-start;padding:max(20px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));transition:background .6s}
+body.not-acik{overflow:hidden}
 #login-screen,#personel-screen{width:100%;max-width:440px;background:var(--card);border-radius:28px;padding:28px 22px;border:1px solid var(--line);box-shadow:0 30px 60px -20px rgba(0,0,0,.6)}
 #login-screen{margin-top:12vh}
 #personel-screen{display:none}
@@ -101,7 +102,18 @@ details p{margin-top:8px}
 .btn-nav:hover{background:color-mix(in srgb,var(--accent) 18%,transparent)}
 .out{background:none;border:0;color:var(--mute);width:100%;margin-top:16px;padding:8px;cursor:pointer;font-weight:700;font-size:13px}
 
-#toast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translate(-50%,-140%);width:calc(100% - 32px);max-width:400px;background:#1e1b4b;border:1px solid #4338ca;border-radius:16px;padding:13px 16px;font-size:13px;font-weight:600;color:#e0e7ff;box-shadow:0 20px 30px -5px rgba(0,0,0,.7);z-index:99;transition:transform .45s cubic-bezier(.16,1,.3,1)}
+/* Zorunlu okuma ekranı: kişiye özel vardiya notları */
+.not-ekran{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;background:rgba(5,8,15,.95);backdrop-filter:blur(6px)}
+.not-ekran[hidden]{display:none}
+.not-kutu{width:100%;max-width:440px;margin:auto;padding:22px 20px;border-radius:22px;background:#161e31;border:2px solid var(--warn);box-shadow:0 0 40px rgba(245,158,11,.25)}
+.not-ikon{font-size:40px;text-align:center}
+.not-kutu h2{margin:6px 0 14px;font-size:15px;letter-spacing:1px;color:var(--warn)}
+.not-liste{display:flex;flex-direction:column;gap:10px;max-height:45vh;overflow-y:auto;margin-bottom:14px}
+.not-kalem{padding:12px 14px;border-radius:12px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.4);font-size:15px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.not-onay{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:14px;font-weight:600;cursor:pointer}
+.not-onay input{width:22px;height:22px;margin:0;padding:0;flex:0 0 auto;accent-color:var(--ok)}
+
+#toast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translate(-50%,-140%);width:calc(100% - 32px);max-width:400px;background:#1e1b4b;border:1px solid #4338ca;border-radius:16px;padding:13px 16px;font-size:13px;font-weight:600;color:#e0e7ff;box-shadow:0 20px 30px -5px rgba(0,0,0,.7);z-index:300;transition:transform .45s cubic-bezier(.16,1,.3,1)}
 #toast.on{transform:translate(-50%,0)}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes pulse{50%{transform:scale(1.04)}}
@@ -174,11 +186,24 @@ details p{margin-top:8px}
   <button class="out" id="cikisBtn">Güvenli çıkış</button>
 </main>
 
+<div id="notEkran" class="not-ekran" hidden role="alertdialog" aria-modal="true" aria-labelledby="notBaslik">
+  <div class="not-kutu">
+    <div class="not-ikon">⚠️</div>
+    <h2 id="notBaslik" style="text-align:center">DİKKAT · KİŞİSEL VARDİYA NOTU</h2>
+    <div id="notListe" class="not-liste"></div>
+    <label class="not-onay"><input type="checkbox" id="notOnay"> Notu okudum, anladım</label>
+    <div class="err" id="notHata" role="alert"></div>
+    <button type="button" class="btn-main" id="notTamam" style="background:linear-gradient(135deg,#10b981,#059669);margin-top:0" disabled>OKUNDU</button>
+  </div>
+</div>
+
 <script>
-const SCRIPT_URL="https://script.google.com/macros/s/AKfycbxUQpYykoL2RroLwL0KVcMez8rw4Q26Mpqv9uvx5Jvuun31yPqON2V8_UuZ2Pdbdvd_9A/exec";
+const SCRIPT_URL="https://script.google.com/macros/s/AKfycbwywiFGfxH-9pTyLyDLXGF0hG2u3duDBqt1gmUGzCGNBJpIC6p6GFcV9KWLODYWo2kYUQ/exec";
 const KUR_URL="https://script.google.com/macros/s/AKfycbwVZ7VcV3Nob8Z2eEVrTSECZAlVbPH0eOikAJ585JEPdebcXMhvXw8DwF_T8UoM-TufsQ/exec";
 const DETAY_URL="https://script.google.com/macros/s/AKfycbw5LYsGjrEJdZ7uRcpWu1hweBitiDl-USn-SQi1An_x7cBZWiZ6GtFRFamreoHyKcZGrg/exec"; // 2. e-tablo betiği
 let aktifSicil="",guncelKur=36.5;
+let aktifOturum="",aktifSifre="";          // yalnızca bellekte tutulur
+let bekleyenNotlar=[];                     // ekranda gösterilen okunmamış notlar: [{ satir, metin }]
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{if(v==null)return 0;const x=parseFloat(String(v).replace(/\s/g,"").replace(",","."));return isFinite(x)?x:0};
@@ -199,25 +224,93 @@ const tl=(v,d=0)=>v.toLocaleString("tr-TR",{maximumFractionDigits:d});
 
 function resetLogin(){const b=$("loginBtn");b.textContent="Verilerimi göster";b.disabled=false}
 
+/* ---------- Kişiye özel vardiya notları (vs sayfası: A sicil, B not, C durum) ---------- */
+const notEkranAcikMi=()=>!$("notEkran").hidden;
+
+function notEkraniAc(notlar){
+  if(!notlar||!notlar.length)return;
+  bekleyenNotlar=notlar;
+  $("notListe").replaceChildren(...notlar.map(n=>{
+    const d=document.createElement("div");
+    d.className="not-kalem";
+    d.textContent=n.metin;
+    return d;
+  }));
+  $("notOnay").checked=false;
+  $("notTamam").disabled=true;
+  $("notHata").textContent="";
+  $("notEkran").hidden=false;
+  document.body.classList.add("not-acik");
+  document.activeElement&&document.activeElement.blur&&document.activeElement.blur();
+  $("notOnay").focus();
+}
+function notEkraniKapat(){
+  $("notEkran").hidden=true;
+  document.body.classList.remove("not-acik");
+}
+$("notOnay").addEventListener("change",e=>{$("notTamam").disabled=!e.target.checked});
+
+$("notTamam").addEventListener("click",async()=>{
+  const btn=$("notTamam"),hata=$("notHata");
+  hata.textContent="";
+  btn.disabled=true;btn.textContent="Kaydediliyor…";
+  try{
+    const r=await timedFetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({islem:"notOkundu",oturum:aktifOturum,notlar:bekleyenNotlar})});
+    const j=await r.json();
+    if(!j.ok)throw new Error("kayit");
+    bekleyenNotlar=[];
+    notEkraniKapat();
+  }catch(e){
+    hata.textContent="Okundu bilgisi kaydedilemedi. Bağlantıyı kontrol edin; sorun sürerse çıkış yapıp tekrar girin.";
+    btn.disabled=!$("notOnay").checked;
+  }finally{
+    btn.textContent="OKUNDU";
+  }
+});
+
+// Giriş yaptıktan sonra yeni not eklenirse 60 sn içinde ekranı kaplar
+async function notuYenile(){
+  if(!aktifOturum||notEkranAcikMi())return;
+  try{
+    const r=await timedFetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({islem:"notGetir",oturum:aktifOturum})});
+    const j=await r.json();
+    if(j.ok&&Array.isArray(j.notlar)&&j.notlar.length&&!notEkranAcikMi())notEkraniAc(j.notlar);
+  }catch(e){}
+}
+setInterval(notuYenile,60000);
+
+/* ---------- Giriş ---------- */
 async function sistemeGiris(){
   const sicil=$("sicilInput").value.trim(),sifre=$("sifreInput").value.trim(),b=$("loginBtn"),err=$("loginErr");
   err.textContent="";
   if(!sicil||!sifre){err.textContent="Sicil no ve şifre gerekli.";return}
   b.textContent="Veriler alınıyor…";b.disabled=true;
   try{
+    // 1) Doğrulama sunucuda yapılır (başlık eklenmez, CORS ön isteği oluşmaz)
+    const gRes=await timedFetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({islem:"giris",sicil:sicil,sifre:sifre})});
+    if(!gRes.ok)throw new Error("HTTP "+gRes.status);
+    const giris=await gRes.json();
+    if(!giris.ok){err.textContent=giris.hata||"Sicil no veya şifre hatalı.";resetLogin();return}
+
+    // 2) Kur ve performans verisi
     const [kurRes,dataRes]=await Promise.allSettled([timedFetch(KUR_URL).then(r=>r.json()),timedFetch(SCRIPT_URL).then(r=>r.json())]);
     if(kurRes.status==="fulfilled"&&kurRes.value&&kurRes.value.kur){
       const k=num(kurRes.value.kur);if(k>0)guncelKur=k;
     }
-    if(dataRes.status!=="fulfilled"||!Array.isArray(dataRes.value))throw new Error("veri");
-    const data=dataRes.value,user=data.find(x=>key(x.sicil)===sicil&&key(x.sifre)===sifre);
-    if(!user){err.textContent="Sicil no veya şifre hatalı.";resetLogin();return}
-    aktifSicil=sicil;
+    if(dataRes.status!=="fulfilled")throw new Error("veri");
+    const data=Array.isArray(dataRes.value)?dataRes.value:(dataRes.value&&dataRes.value.data);
+    if(!Array.isArray(data))throw new Error("veri");
+    const user=data.find(x=>key(x.sicil)===sicil);
+    if(!user){err.textContent="Bu sicil için performans kaydı bulunamadı.";resetLogin();return}
+
+    aktifSicil=sicil;aktifOturum=giris.oturum||"";aktifSifre=sifre;
     // Kasa önü / hakediş sayfası için kimlik bilgisi
-    try{sessionStorage.setItem("m4sicil",sicil);sessionStorage.setItem("m4isim",user.isim||"");sessionStorage.setItem("m4sifre",sifre)}catch(e){}
+    try{sessionStorage.setItem("m4sicil",sicil);sessionStorage.setItem("m4isim",user.isim||"");sessionStorage.setItem("m4sifre",sifre);sessionStorage.setItem("m4oturum",aktifOturum)}catch(e){}
     $("login-screen").style.display="none";
     $("personel-screen").classList.add("show");
     analiz(user,data,guncelKur);
+    // Okunmamış kişisel not varsa ekranı kaplar, okundu işaretlenene kadar kapanmaz
+    if(Array.isArray(giris.notlar))notEkraniAc(giris.notlar);
   }catch(e){err.textContent="Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.";resetLogin()}
 }
 
@@ -318,9 +411,11 @@ async function sifreGuncelle(){
   if(v.length<4){err.textContent="Şifre en az 4 haneli olmalı.";return}
   b.disabled=true;b.textContent="Kaydediliyor…";
   try{
-    const r=await timedFetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({islem:"sifreDegistir",sicil:aktifSicil,yeniSifre:v})});
-    if((await r.text()).trim()==="Tamam"){toast("Şifren güncellendi. Yeniden giriş yap.");setTimeout(()=>location.reload(),1500)}
-    else throw new Error();
+    // Sunucu oturum anahtarı ve mevcut şifre ister
+    const r=await timedFetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({islem:"sifreDegistir",oturum:aktifOturum,sicil:aktifSicil,eskiSifre:aktifSifre,yeniSifre:v})});
+    const cevap=(await r.text()).trim();
+    if(cevap==="Tamam"){toast("Şifren güncellendi. Yeniden giriş yap.");setTimeout(()=>location.reload(),1500)}
+    else{err.textContent=cevap.indexOf("Hata:")===0?cevap.replace("Hata:","").trim():"Şifre kaydedilemedi. Tekrar dene.";b.disabled=false;b.textContent="Şifreyi kaydet"}
   }catch(e){err.textContent="Şifre kaydedilemedi. Tekrar dene.";b.disabled=false;b.textContent="Şifreyi kaydet"}
 }
 
