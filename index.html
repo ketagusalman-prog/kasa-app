@@ -229,6 +229,20 @@
         .kasa-eylem { display: flex; gap: 4px; }
         .kasa-eylem button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,.08); color: #fff; font-size: 14px; padding: 0; }
 
+        /* Zorunlu okuma ekranı: kişiye özel vardiya notları */
+        .not-ekran { position: fixed; inset: 0; z-index: 5000; display: flex; align-items: center; justify-content: center; padding: 20px; overflow-y: auto;
+            background: rgba(5,8,15,.95); backdrop-filter: blur(6px); }
+        .not-ekran[hidden] { display: none; }
+        .not-kutu { width: 100%; max-width: 440px; margin: auto; padding: 22px 20px; border-radius: 22px; background: #161e31; border: 2px solid var(--orange); box-shadow: 0 0 40px rgba(245,158,11,.25); }
+        .not-ikon { font-size: 40px; text-align: center; }
+        .not-kutu h2 { margin: 6px 0 14px; text-align: center; font-size: 15px; letter-spacing: 1px; color: var(--orange); }
+        .not-liste { display: flex; flex-direction: column; gap: 10px; max-height: 45vh; overflow-y: auto; margin-bottom: 14px; }
+        .not-kalem { padding: 12px 14px; border-radius: 12px; background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.4); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .not-onay { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .not-onay input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--green); }
+        .not-kutu .hata { text-align: center; }
+        body.not-acik { overflow: hidden; }
+
         @media (prefers-reduced-motion: reduce) { .durum-mola .lamba, .durum-acik .bant { animation: none; } }
     </style>
 </head>
@@ -291,6 +305,17 @@
     <button type="button" onclick="location.href='molaaa.html'" aria-label="Mola durumu">☕</button>
 </nav>
 
+<div id="notEkran" class="not-ekran" hidden role="alertdialog" aria-modal="true" aria-labelledby="notBaslik">
+    <div class="not-kutu">
+        <div class="not-ikon">⚠️</div>
+        <h2 id="notBaslik">DİKKAT · KİŞİSEL VARDİYA NOTU</h2>
+        <div id="notListe" class="not-liste"></div>
+        <label class="not-onay"><input type="checkbox" id="notOnay"> Notu okudum, anladım</label>
+        <p class="hata" id="notHata" role="alert"></p>
+        <button type="button" id="notTamam" class="btn-primary" style="background: linear-gradient(135deg, #10b981, #059669);" disabled>OKUNDU</button>
+    </div>
+</div>
+
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
@@ -304,7 +329,7 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
 
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwDE3rsHBAjDMJ08un71Awk6XJcFLMpCqQ920C0Cw0cDcKmkAYeyv7jc_0NfE94VBBl0A/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwywiFGfxH-9pTyLyDLXGF0hG2u3duDBqt1gmUGzCGNBJpIC6p6GFcV9KWLODYWo2kYUQ/exec";
 
 const KASA_SAYISI = 12;
 const MOLA_TURLERI = { cay: "ÇAY", yemek: "YEMEK", son: "SON" };
@@ -568,8 +593,10 @@ $("#loginForm").addEventListener("submit", async e => {
         localStorage.setItem("kullanici", adminMi ? "admin" : (json.isim || k));
         document.body.classList.add("girisYapildi");
         $("#sifre").value = "";
+        girisOturum = String(json.oturum || "");
         dinlemeyiBaslat();
         render();
+        if (Array.isArray(json.notlar)) notEkraniAc(json.notlar);
     } catch (err) {
         console.error(err);
         hata.textContent = "Sistemle bağlantı kurulamadı. Lütfen tekrar deneyin.";
@@ -664,6 +691,64 @@ ekDinleyiciler.push(() => onSnapshot(doc(db, "kasa", "kilit"), s => { kilitData 
 
 /* ---------- Durum yetkisi: Yönetici veya sheet'te rolü "xuser" olanlar ---------- */
 const durumYetkili = () => !!girisKisi && (girisKisi.admin || norm(girisKisi.rol) === "xuser");
+
+/* ---------- Kişiye özel vardiya notları (vs sayfası: A sicil, B not, C durum) ---------- */
+let girisOturum = "";
+let bekleyenNotlar = []; // ekranda gösterilen okunmamış notlar: [{ satir, metin }]
+const notEkranAcikMi = () => !$("#notEkran").hidden;
+
+function notEkraniAc(notlar) {
+    if (!notlar.length) return;
+    bekleyenNotlar = notlar;
+    $("#notListe").replaceChildren(...notlar.map(n => {
+        const d = document.createElement("div");
+        d.className = "not-kalem";
+        d.textContent = n.metin;
+        return d;
+    }));
+    $("#notOnay").checked = false;
+    $("#notTamam").disabled = true;
+    $("#notHata").textContent = "";
+    $("#notEkran").hidden = false;
+    document.body.classList.add("not-acik");
+    document.activeElement?.blur?.();
+    $("#notOnay").focus();
+}
+function notEkraniKapat() {
+    $("#notEkran").hidden = true;
+    document.body.classList.remove("not-acik");
+}
+$("#notOnay").addEventListener("change", e => { $("#notTamam").disabled = !e.target.checked; });
+
+$("#notTamam").addEventListener("click", async () => {
+    const btn = $("#notTamam"), hata = $("#notHata");
+    hata.textContent = "";
+    btn.disabled = true; btn.textContent = "Kaydediliyor...";
+    try {
+        const r = await fetch(SCRIPT_URL, { method: "POST", body: JSON.stringify({ islem: "notOkundu", oturum: girisOturum, notlar: bekleyenNotlar }) });
+        const j = await r.json();
+        if (!j.ok) throw new Error("kayit");
+        bekleyenNotlar = [];
+        notEkraniKapat();
+    } catch (e) {
+        console.error(e);
+        hata.textContent = "Okundu bilgisi kaydedilemedi. Bağlantıyı kontrol edin; sorun sürerse çıkış yapıp tekrar girin.";
+        btn.disabled = !$("#notOnay").checked;
+    } finally {
+        btn.textContent = "OKUNDU";
+    }
+});
+
+// Giriş yaptıktan sonra yeni not eklenirse (yönetici sheet'e yazarsa) 60 sn içinde ekranı kaplar
+async function notuYenile() {
+    if (!girisOturum || notEkranAcikMi()) return;
+    try {
+        const r = await fetch(SCRIPT_URL, { method: "POST", body: JSON.stringify({ islem: "notGetir", oturum: girisOturum }) });
+        const j = await r.json();
+        if (j.ok && Array.isArray(j.notlar) && j.notlar.length && !notEkranAcikMi()) notEkraniAc(j.notlar);
+    } catch (e) { console.error(e); }
+}
+setInterval(notuYenile, 60000);
 
 /* ---------- Özel durumlar: ihtiyaç molası, kasada değilim, görevlendirme, depo ---------- */
 const OZEL_TIPLER = {
