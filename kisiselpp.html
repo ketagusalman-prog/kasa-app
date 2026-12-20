@@ -278,6 +278,12 @@ async function notuYenile(){
   }catch(e){}
 }
 setInterval(notuYenile,60000);
+// Uygulamaya/sekmeye geri dönüldüğünde notu hemen kontrol et (arka plandayken zamanlayıcı durabilir)
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")notuYenile()});
+addEventListener("focus",()=>notuYenile());
+addEventListener("pageshow",()=>notuYenile());
+addEventListener("online",()=>notuYenile());
+
 
 /* ---------- Giriş ---------- */
 async function sistemeGiris(){
@@ -287,9 +293,18 @@ async function sistemeGiris(){
   b.textContent="Veriler alınıyor…";b.disabled=true;
   try{
     // 1) Doğrulama sunucuda yapılır (başlık eklenmez, CORS ön isteği oluşmaz)
-    const gRes=await timedFetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({islem:"giris",sicil:sicil,sifre:sifre})});
-    if(!gRes.ok)throw new Error("HTTP "+gRes.status);
-    const giris=await gRes.json();
+    let giris;
+    try{
+      const gRes=await timedFetch(SCRIPT_URL,{method:"POST",body:JSON.stringify({islem:"giris",sicil:sicil,sifre:sifre})},25000);
+      if(!gRes.ok)throw new Error("HTTP "+gRes.status);
+      const metin=await gRes.text();
+      try{giris=JSON.parse(metin)}
+      catch(pe){console.error("Giriş cevabı JSON değil:",metin.slice(0,300));throw new Error("Sunucu giriş isteğini tanımadı (cevap JSON değil). Apps Script yeni sürümü bu adreste yayınlanmamış olabilir.")}
+    }catch(e1){
+      console.error("ADIM 1 (giris):",e1);
+      err.textContent="Giriş adımı başarısız: "+(e1.name==="AbortError"?"sunucu 25 sn içinde cevap vermedi":e1.message);
+      resetLogin();return;
+    }
     if(!giris.ok){err.textContent=giris.hata||"Sicil no veya şifre hatalı.";resetLogin();return}
 
     // 2) Kur ve performans verisi
@@ -297,9 +312,9 @@ async function sistemeGiris(){
     if(kurRes.status==="fulfilled"&&kurRes.value&&kurRes.value.kur){
       const k=num(kurRes.value.kur);if(k>0)guncelKur=k;
     }
-    if(dataRes.status!=="fulfilled")throw new Error("veri");
+    if(dataRes.status!=="fulfilled"){console.error("ADIM 2 (veri):",dataRes.reason);err.textContent="Performans verisi alınamadı: "+(dataRes.reason&&dataRes.reason.message||"bağlantı hatası");resetLogin();return}
     const data=Array.isArray(dataRes.value)?dataRes.value:(dataRes.value&&dataRes.value.data);
-    if(!Array.isArray(data))throw new Error("veri");
+    if(!Array.isArray(data)){console.error("ADIM 2 (veri) beklenmeyen biçim:",dataRes.value);err.textContent="Performans verisi beklenmeyen biçimde geldi.";resetLogin();return}
     const user=data.find(x=>key(x.sicil)===sicil);
     if(!user){err.textContent="Bu sicil için performans kaydı bulunamadı.";resetLogin();return}
 
@@ -308,10 +323,10 @@ async function sistemeGiris(){
     try{sessionStorage.setItem("m4sicil",sicil);sessionStorage.setItem("m4isim",user.isim||"");sessionStorage.setItem("m4sifre",sifre);sessionStorage.setItem("m4oturum",aktifOturum)}catch(e){}
     $("login-screen").style.display="none";
     $("personel-screen").classList.add("show");
-    analiz(user,data,guncelKur);
+    try{analiz(user,data,guncelKur)}catch(e3){console.error("ADIM 3 (analiz):",e3);toast("Ekran hazırlanırken hata: "+e3.message)}
     // Okunmamış kişisel not varsa ekranı kaplar, okundu işaretlenene kadar kapanmaz
     if(Array.isArray(giris.notlar))notEkraniAc(giris.notlar);
-  }catch(e){err.textContent="Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.";resetLogin()}
+  }catch(e){console.error("Giriş hatası:",e);err.textContent="Hata: "+(e.name==="AbortError"?"istek zaman aşımına uğradı":e.message||"bağlantı kurulamadı");resetLogin()}
 }
 
 const skorHesapla=(x,kur)=>{
