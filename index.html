@@ -330,7 +330,6 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwywiFGfxH-9pTyLyDLXGF0hG2u3duDBqt1gmUGzCGNBJpIC6p6GFcV9KWLODYWo2kYUQ/exec";
-
 const KASA_SAYISI = 12;
 const MOLA_TURLERI = { cay: "ÇAY", yemek: "YEMEK", son: "SON" };
 const $ = (s, r = document) => r.querySelector(s);
@@ -749,6 +748,12 @@ async function notuYenile() {
     } catch (e) { console.error(e); }
 }
 setInterval(notuYenile, 60000);
+// Uygulamaya/sekmeye geri dönüldüğünde notu hemen kontrol et (arka plandayken zamanlayıcı durabilir)
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")notuYenile()});
+addEventListener("focus",()=>notuYenile());
+addEventListener("pageshow",()=>notuYenile());
+addEventListener("online",()=>notuYenile());
+
 
 /* ---------- Özel durumlar: ihtiyaç molası, kasada değilim, görevlendirme, depo ---------- */
 const OZEL_TIPLER = {
